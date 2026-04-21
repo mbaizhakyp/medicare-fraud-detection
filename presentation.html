@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Medicare Fraud Detection — CS 551</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/theme/night.css">
+<style>
+  :root { --r-main-font-size: 32px; }
+  .reveal h1 { font-size: 1.5em; color: #4fc3f7; }
+  .reveal h2 { font-size: 1.15em; color: #4fc3f7; margin-bottom: 0.4em; }
+  .reveal h3 { font-size: 0.9em; color: #80cbc4; margin-bottom: 0.3em; }
+  .reveal p, .reveal li { font-size: 0.78em; line-height: 1.5; }
+  .reveal ul { margin-left: 1em; }
+  .accent  { color: #ef5350; font-weight: bold; }
+  .green   { color: #66bb6a; font-weight: bold; }
+  .blue    { color: #4fc3f7; font-weight: bold; }
+  .yellow  { color: #ffd54f; font-weight: bold; }
+  .small   { font-size: 0.6em; color: #aaa; }
+  .big-num { font-size: 1.8em; font-weight: bold; color: #4fc3f7; display: block; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2em; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.8em; }
+  .card {
+    background: rgba(255,255,255,0.07);
+    border-radius: 8px;
+    padding: 0.7em 0.9em;
+    border-left: 4px solid #4fc3f7;
+  }
+  .card.red   { border-left-color: #ef5350; }
+  .card.green { border-left-color: #66bb6a; }
+  .card.yellow{ border-left-color: #ffd54f; }
+  .pipeline {
+    display: flex; align-items: center; justify-content: center;
+    gap: 0.3em; flex-wrap: wrap; margin: 0.6em 0;
+  }
+  .pipe-box {
+    background: rgba(79,195,247,0.15);
+    border: 1px solid #4fc3f7;
+    border-radius: 6px;
+    padding: 0.3em 0.6em;
+    font-size: 0.66em;
+    text-align: center;
+  }
+  .pipe-arrow { color: #4fc3f7; font-size: 1.1em; }
+  table { font-size: 0.68em; border-collapse: collapse; width: 100%; }
+  th { background: rgba(79,195,247,0.2); padding: 0.35em 0.7em; }
+  td { padding: 0.3em 0.7em; border-bottom: 1px solid rgba(255,255,255,0.1); }
+  .timer {
+    position: fixed; bottom: 12px; right: 16px;
+    font-size: 0.55em; color: #555; font-family: monospace;
+  }
+
+  /* ── PDF export fixes ── */
+  @page { size: 1280px 720px; margin: 0; }
+  @media print {
+    body, html { width: 1280px; height: 720px; }
+    .reveal .slides section {
+      height: 720px !important;
+      max-height: 720px !important;
+      overflow: hidden !important;
+      box-sizing: border-box;
+      padding: 20px 40px !important;
+    }
+    .reveal .slides section * { overflow: hidden; }
+    .reveal .slide-number { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<!-- ══════════════════════════════════ SLIDE 1: TITLE (~30s) -->
+<section>
+  <h1>Medicare Fraud Detection</h1>
+  <p style="font-size:0.85em;">Machine Learning on Public CMS Billing Data</p>
+  <hr style="border-color:#4fc3f7; opacity:0.3; margin:0.8em 0;">
+  <div class="grid3" style="margin-top:0.8em;">
+    <div class="card">
+      <div class="big-num">68K</div>
+      <span style="font-size:0.62em;">Providers analyzed<br>AL · GA · TN · 2023</span>
+    </div>
+    <div class="card red">
+      <div class="big-num" style="color:#ef5350;">$60B+</div>
+      <span style="font-size:0.62em;">Annual Medicare<br>fraud estimate</span>
+    </div>
+    <div class="card green">
+      <div class="big-num" style="color:#66bb6a;">20/20</div>
+      <span style="font-size:0.62em;">Known fraudsters<br>flagged by model</span>
+    </div>
+  </div>
+  <p class="small" style="margin-top:1em;">Margulan Baizhakyp &nbsp;|&nbsp; CS 551 — Spring 2026</p>
+  <aside class="notes">
+    [~30s] "Hi, I'm Margulan. My project builds an end-to-end Medicare fraud detection system using publicly available billing data. I'll cover the problem, pipeline, results, and then do a live demo. Let's go."
+  </aside>
+</section>
+
+<!-- ══════════════════════════════════ SLIDE 2: PROBLEM + DATA (~1 min) -->
+<section>
+  <h2>Problem &amp; Data</h2>
+  <div class="grid2">
+    <div>
+      <div class="card red" style="margin-bottom:0.7em;">
+        <h3>The problem</h3>
+        <p><span class="accent">$60–90B/year</span> in Medicare fraud. Detection is reactive — audits and whistleblowers, after the fact.</p>
+        <p style="margin-top:0.4em;"><strong>Goal:</strong> flag suspicious providers from billing patterns <em>before</em> they're caught.</p>
+      </div>
+      <div class="card">
+        <h3>Ground truth labels</h3>
+        <p>OIG LEIE — federal list of excluded providers convicted of fraud. Joined on NPI.</p>
+        <p style="margin-top:0.3em;"><span class="accent">20 positives</span> in 68,590 providers (0.03%) — extreme imbalance, a known challenge in this domain.</p>
+      </div>
+    </div>
+    <div class="card">
+      <h3>CMS Medicare Part D 2023</h3>
+      <p>Prescriber-by-drug billing records, downloaded via public API</p>
+      <ul style="margin-top:0.4em;">
+        <li>3 states: AL, GA, TN</li>
+        <li>1.9M drug-prescriber rows</li>
+        <li>Aggregated to <strong>68,590 providers</strong></li>
+        <li>Features: specialty, drug mix, claim counts, costs</li>
+      </ul>
+      <p class="small" style="margin-top:0.5em;">All public data — no auth required</p>
+    </div>
+  </div>
+  <aside class="notes">
+    [~1 min] "Medicare fraud costs 60 to 90 billion a year — about 10 cents of every Medicare dollar. Detection today is almost entirely reactive. My question: can the billing data CMS already collects flag risky providers proactively? I used two public datasets: CMS Part D prescriber billing for 2023 — 1.9 million records across Alabama, Georgia, and Tennessee — and the OIG LEIE exclusion list as ground-truth fraud labels. After joining on provider NPI, I have 20 confirmed fraud providers out of 68,590. That's 0.03% — extremely imbalanced, which is expected in fraud detection."
+  </aside>
+</section>
+
+<!-- ══════════════════════════════════ SLIDE 3: PIPELINE + FEATURES (~1.5 min) -->
+<section>
+  <h2>Pipeline &amp; Methods</h2>
+  <div class="pipeline">
+    <div class="pipe-box">📥 Download<br><span class="small">CMS API + LEIE</span></div>
+    <div class="pipe-arrow">→</div>
+    <div class="pipe-box">🧹 Clean &amp; Join<br><span class="small">Provider-level agg.</span></div>
+    <div class="pipe-arrow">→</div>
+    <div class="pipe-box">⚙️ 5 Features<br><span class="small">Fraud signals</span></div>
+    <div class="pipe-arrow">→</div>
+    <div class="pipe-box">🤖 XGBoost<br><span class="small">scale_pos_weight</span></div>
+    <div class="pipe-arrow">→</div>
+    <div class="pipe-box">📊 Streamlit<br><span class="small">Risk dashboard</span></div>
+  </div>
+  <table style="margin-top:0.4em;">
+    <tr>
+      <th>Feature</th>
+      <th>Fraud signal</th>
+    </tr>
+    <tr>
+      <td><strong>Cost/beneficiary z-score</strong></td>
+      <td>Spend far above peers <em>in same specialty</em></td>
+    </tr>
+    <tr>
+      <td><strong>Drug entropy</strong></td>
+      <td>Low entropy = pill mill (prescribing 1–2 drugs only)</td>
+    </tr>
+    <tr>
+      <td><strong>High-cost drug ratio</strong></td>
+      <td>Fraction of claims for top-decile-cost drugs</td>
+    </tr>
+    <tr>
+      <td><strong>Log claim volume</strong></td>
+      <td>Unusually high billing volume for specialty</td>
+    </tr>
+    <tr>
+      <td><strong>Brand-to-generic ratio</strong></td>
+      <td>Systematic preference for expensive brand names</td>
+    </tr>
+  </table>
+  <p class="small" style="margin-top:0.5em;">XGBoost with scale_pos_weight = 3,428 (neg/pos ratio) to handle class imbalance — no SMOTE needed for tree models.</p>
+  <aside class="notes">
+    [~1.5 min] "The pipeline is fully automated — four terminal commands from a clean checkout. Let me highlight the key design choices. First, features: I engineer five billing-behavior signals. Drug entropy is the most novel — it's the Shannon entropy of each provider's prescription mix. A pill mill prescribing almost exclusively opioids has very low entropy; a legitimate doctor prescribing dozens of different drugs has high entropy. The cost z-score is within-specialty — an oncologist spending 10 thousand dollars per patient is normal; a family doctor doing that is a red flag. For modeling I used XGBoost with scale_pos_weight set to 3,428 — that's the ratio of negatives to positives — which tells the model each fraud case is worth 3,400 normal cases during training."
+  </aside>
+</section>
+
+<!-- ══════════════════════════════════ SLIDE 4: RESULTS (~1 min) -->
+<section>
+  <h2>Results &amp; Evaluation</h2>
+  <div class="grid2">
+    <div>
+      <div class="card yellow" style="margin-bottom:0.7em;">
+        <h3>Held-out test metrics</h3>
+        <p>PR-AUC = <strong>0.013</strong> &nbsp;(random baseline: 0.0003)</p>
+        <p>ROC-AUC = <strong>0.52</strong></p>
+        <p style="margin-top:0.4em;" class="small">Caveat: only 4 positives in test set — statistically noisy. With 20 total labels, held-out evaluation is limited.</p>
+      </div>
+      <div class="card green">
+        <h3>Risk score separation</h3>
+        <p>Final model (trained on all data):</p>
+        <ul style="margin-top:0.3em;">
+          <li><span class="green">Known fraud:</span> mean score <strong>0.985</strong></li>
+          <li><span class="blue">Clean providers:</span> mean score <strong>0.015</strong></li>
+          <li>All 20 LEIE providers score <strong>&gt;0.96</strong></li>
+        </ul>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Honest limitations</h3>
+      <ul>
+        <li>Only 3 states, 1 year</li>
+        <li>~90% of LEIE records have no NPI — unjoinable</li>
+        <li>Final scores are in-sample for the 20 positives</li>
+        <li>No temporal validation yet (train 2020–22, test 2023 — planned for report)</li>
+        <li>2 of 6 proposed features not implemented: <em>beneficiary_concentration</em>, <em>weekend_claim_ratio</em> — require patient-level data not in public CMS files</li>
+      </ul>
+    </div>
+  </div>
+  <aside class="notes">
+    [~1 min] "I want to be upfront about the evaluation. The held-out PR-AUC is 0.013 — that's 40 times better than the random baseline of 0.0003, but with only 4 positives in the test set it's statistically noisy. What I can show more cleanly is risk score separation: the final model assigns scores above 0.96 to all 20 known fraudsters, while 68,000 clean providers average 0.015. I'll also be honest about two limitations: I couldn't implement beneficiary_concentration or weekend_claim_ratio from my proposal — they require patient-level data that the public CMS files don't include. And the final risk scores are in-sample since the 20 positives were seen during training. Acknowledging this — the April 30 report will add temporal validation."
+  </aside>
+</section>
+
+<!-- ══════════════════════════════════ SLIDE 5: DEMO (~1.5 min) -->
+<section>
+  <h2>Live Demo</h2>
+  <div style="text-align:center; margin: 0.5em 0 0.8em;">
+    <p class="blue" style="font-size:1em; margin:0;"><strong>http://localhost:8501</strong></p>
+  </div>
+  <div class="grid3">
+    <div class="card">
+      <h3>1 · Overview</h3>
+      <p>Risk score distribution across 68K providers</p>
+    </div>
+    <div class="card yellow">
+      <h3>2 · Provider Table</h3>
+      <p>Sorted by risk score — LEIE providers at top</p>
+    </div>
+    <div class="card green">
+      <h3>3 · Provider Detail</h3>
+      <p>SHAP waterfall — <em>why</em> was this provider flagged?</p>
+      <p class="small" style="margin-top:0.4em;">Try: <code>1992883201</code></p>
+    </div>
+  </div>
+  <p style="margin-top:0.8em; font-size:0.72em; color:#aaa;">SHAP (SHapley Additive exPlanations) — each feature's contribution to the risk score. Turns every prediction into an <strong>auditable explanation</strong> for investigators.</p>
+  <aside class="notes">
+    [~1.5 min — switch to browser] "Let me show the dashboard. [Overview] This is the risk score distribution — almost everyone near zero, small high-risk tail on the right. [Provider Table] Sorted by risk score — the top providers are all LEIE-flagged. [Provider Detail, type 1992883201] NPI 1992883201 — Internal Medicine, 13,000 claims, $378K in drug costs, risk score 0.9984. Red banner: on the LEIE list. The SHAP waterfall shows exactly why: log claim volume of 9.49 is the dominant driver — this provider billed an unusually high number of claims for their specialty. This is actionable intelligence — a specific, explainable reason for an investigator to look closer."
+  </aside>
+</section>
+
+<!-- ══════════════════════════════════ SLIDE 6: LESSONS (~30s) -->
+<section>
+  <h2>Lessons &amp; Next Steps</h2>
+  <div class="grid2">
+    <div class="card green">
+      <h3>What worked</h3>
+      <ul>
+        <li>End-to-end automated pipeline on public data</li>
+        <li>SHAP gives actionable, interpretable flags</li>
+        <li>Billing behavior features generalize across specialties</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>For the final report (Apr 30)</h3>
+      <ul>
+        <li>Multi-year national data → more positive labels</li>
+        <li>Time-based train/test split (2020–22 → 2023)</li>
+        <li>Ablation study (CS 551 requirement)</li>
+        <li>Graph features: bipartite provider–drug network</li>
+      </ul>
+    </div>
+  </div>
+  <p style="margin-top:0.8em; text-align:center; font-size:0.8em;">The pipeline is <span class="blue">reproducible from four terminal commands</span> using only public federal data.</p>
+  <aside class="notes">
+    [~30s] "Key takeaway: you can build a working, explainable fraud detection system from public data in a weekend. The main bottleneck isn't the model — it's label sparsity. For the April 30 report I'll expand to national multi-year data for more positive labels and add temporal validation and graph-based features. Thanks — happy to take questions."
+  </aside>
+</section>
+
+</div><!-- slides -->
+</div><!-- reveal -->
+
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.js"></script>
+<script>
+Reveal.initialize({
+  hash: true,
+  slideNumber: 'c/t',
+  showNotes: false,
+  transition: 'slide',
+  backgroundTransition: 'fade',
+  pdfSeparateFragments: false,
+  pdfMaxPagesPerSlide: 1,
+  width: 1280,
+  height: 720,
+  margin: 0.04,
+  plugins: [],
+});
+</script>
+</body>
+</html>

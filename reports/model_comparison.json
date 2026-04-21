@@ -1,0 +1,17 @@
+{
+  "evaluation": "80/20 split",
+  "models": [
+    {
+      "name": "XGBoost",
+      "pr_auc": 0.0012842238676804589,
+      "roc_auc": 0.6515604491760244,
+      "notes": "scale_pos_weight=3428, depth=4, lr=0.05"
+    },
+    {
+      "name": "Logistic Regression",
+      "pr_auc": 0.01233794045546267,
+      "roc_auc": 0.8584111127315153,
+      "notes": "class_weight=balanced, C=0.1, StandardScaler"
+    }
+  ]
+}

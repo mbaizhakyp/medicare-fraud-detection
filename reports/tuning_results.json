@@ -1,0 +1,19 @@
+{
+  "XGBoost": {
+    "best_params": {
+      "subsample": 1.0,
+      "n_estimators": 300,
+      "max_depth": 6,
+      "learning_rate": 0.2,
+      "colsample_bytree": 0.8
+    },
+    "best_cv_pr_auc": 0.0030383936534203715
+  },
+  "LogisticRegression": {
+    "best_params": {
+      "clf__solver": "lbfgs",
+      "clf__C": 0.001
+    },
+    "best_cv_pr_auc": 0.010008409334180086
+  }
+}
