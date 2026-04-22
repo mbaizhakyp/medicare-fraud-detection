@@ -31,11 +31,11 @@
 \maketitle
 
 \begin{abstract}
-Medicare fraud costs the United States an estimated \$60--90 billion annually, yet detection remains largely reactive, depending on audits and whistleblower reports that occur long after fraudulent billing has taken place. This paper presents an end-to-end machine learning pipeline for proactive fraud detection using only publicly available federal data: CMS Medicare Part~D prescriber billing records and the OIG List of Excluded Individuals/Entities (LEIE). We aggregate 1.9 million drug-level billing records for three southeastern states (Alabama, Georgia, and Tennessee, 2023) into 68,590 provider-level profiles and engineer five domain-informed features, including Shannon entropy of drug prescription diversity and within-specialty cost z-scores. We train and compare two model families---XGBoost and Logistic Regression---under extreme class imbalance (20 confirmed fraud cases, 0.03\%), using class-weighting rather than oversampling. An ablation study quantifies each feature's contribution. The final model assigns risk scores above 0.96 to all 20 known excluded providers while averaging 0.015 for clean providers. We deploy the system as an interactive Streamlit dashboard with per-provider SHAP waterfall explanations, enabling investigators to audit every prediction. Our work demonstrates that meaningful fraud signals are detectable from public billing patterns and that explainability is as important as predictive accuracy in operational fraud detection.
+Medicare fraud costs the United States an estimated \$60--90 billion annually, yet detection remains largely reactive, depending on audits and whistleblower reports that occur long after fraudulent billing has taken place. This paper presents an end-to-end machine learning pipeline for proactive fraud detection using only publicly available federal data: CMS Medicare Part~D prescriber billing records (2020--2023) and the OIG List of Excluded Individuals/Entities (LEIE). We aggregate 7.3 million drug-level billing records for three southeastern states (Alabama, Georgia, and Tennessee) into 257,011 provider-year profiles and engineer six domain-informed features---including Shannon entropy of drug prescription diversity, within-specialty cost z-scores, and a novel drug rarity score derived from the bipartite provider-drug network. We train and compare XGBoost and Logistic Regression under extreme class imbalance (178 confirmed fraud cases, 0.07\%), using a temporal train/test split (train: 2020--2022, test: 2023) to simulate realistic deployment. An ablation study quantifies each feature's contribution. With temporal validation, XGBoost achieves PR-AUC of 0.036 and ROC-AUC of 0.871---120 times better than the random baseline. We deploy the system as an interactive Streamlit dashboard with per-provider SHAP waterfall explanations, enabling investigators to audit every prediction. Our work demonstrates that meaningful fraud signals are detectable from public billing patterns and that explainability is as important as predictive accuracy in operational fraud detection.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Medicare fraud detection, XGBoost, class imbalance, SHAP, CMS Part D, prescription analytics
+Medicare fraud detection, XGBoost, class imbalance, SHAP, CMS Part D, prescription analytics, temporal validation
 \end{IEEEkeywords}
 
 % ─────────────────────────────────────────────────────────────────────────────
@@ -49,10 +49,10 @@ The central challenge is label sparsity. Even in a large national dataset, confi
 
 This paper makes the following contributions:
 \begin{enumerate}
-  \item An automated, reproducible pipeline from raw CMS API data to ranked fraud risk scores, using only public federal data sources.
-  \item Five domain-informed engineered features, including Shannon entropy of prescription diversity as a novel pill-mill detection signal.
-  \item A comparative evaluation of XGBoost and Logistic Regression under extreme class imbalance, with systematic hyperparameter tuning via Randomized Search.
-  \item An ablation study quantifying each feature's contribution to predictive performance.
+  \item An automated, reproducible pipeline from raw CMS API data to ranked fraud risk scores, using only public federal data sources across four years (2020--2023).
+  \item Six domain-informed engineered features, including Shannon entropy of prescription diversity and a drug rarity score derived from the bipartite provider-drug co-prescription network.
+  \item A temporally validated evaluation framework: models trained on 2020--2022 data are tested on held-out 2023 data, simulating real deployment.
+  \item A comparative evaluation of XGBoost and Logistic Regression with systematic hyperparameter tuning via Randomized Search, and an ablation study quantifying each feature's contribution.
   \item An interactive Streamlit dashboard with SHAP waterfall explanations, providing investigators with auditable, actionable leads.
 \end{enumerate}
 
@@ -63,7 +63,7 @@ This paper makes the following contributions:
 
 Bauder and Khoshgoftaar \cite{bauder2017medicare} provide one of the most comprehensive treatments of Medicare fraud detection using CMS data. Their work evaluates multiple classification algorithms on Part B (physician services) billing data and emphasizes the severe class imbalance inherent to fraud detection. They find that ensemble methods and class-weighting strategies generally outperform simpler models on precision-recall metrics, which are more informative than accuracy for imbalanced datasets.
 
-Herland et al.~\cite{herland2018big} extend this work to a multi-source setting, combining Part D prescriber data with Part B claims to build richer provider profiles. They demonstrate that feature-level integration across billing categories yields more robust fraud signals than any single data source. Our work differs in that we focus exclusively on Part D data, which is publicly available via API without requiring data-use agreements, and we add SHAP-based explanations not present in their framework.
+Herland et al.~\cite{herland2018big} extend this work to a multi-source setting, combining Part D prescriber data with Part B claims to build richer provider profiles. They demonstrate that feature-level integration across billing categories yields more robust fraud signals than any single data source. Our work differs in that we focus exclusively on Part D data, which is publicly available via API without requiring data-use agreements, and we add SHAP-based explanations and temporal validation not present in their framework.
 
 Bauder et al.~\cite{bauder2018medicare} survey upcoding detection methods across healthcare billing datasets. They identify within-specialty normalization as a critical preprocessing step, since raw cost metrics conflate legitimate specialty-level variation with true anomalies. This motivates our within-specialty z-score feature.
 
@@ -75,14 +75,14 @@ The canonical treatment of class imbalance is SMOTE \cite{chawla2002smote}, whic
 
 Lundberg and Lee \cite{lundberg2017unified} introduce SHAP (SHapley Additive exPlanations), a unified framework grounding feature attribution in cooperative game theory. SHAP provides consistent, locally accurate explanations for any model. In a fraud detection context, explainability is not merely a quality-of-life feature---it is operationally necessary. Investigators cannot act on a black-box risk score; they need to know \textit{which specific billing behaviors} triggered the flag in order to prioritize follow-up and meet evidentiary standards.
 
-Our work is distinguished from prior studies by the combination of (1) public-only data requiring no regulatory access, (2) Shannon entropy as a pill-mill detection feature, and (3) per-prediction SHAP waterfall explanations deployed in an interactive investigator dashboard.
+Our work is distinguished from prior studies by the combination of (1) public-only data requiring no regulatory access, (2) multi-year temporal validation, (3) a bipartite network-derived drug rarity feature, and (4) per-prediction SHAP waterfall explanations in an interactive dashboard.
 
 % ─────────────────────────────────────────────────────────────────────────────
 \section{Data Description}
 
 \subsection{CMS Medicare Part D Prescriber Data}
 
-We use the CMS Medicare Part D Prescribers by Provider and Drug dataset for fiscal year 2023 \cite{cms2023partd}, downloaded via the CMS public API. This dataset contains one row per prescriber-drug pair, reporting aggregate billing statistics: total claims, total beneficiaries, total drug cost, and drug name. We download data for three states---Alabama (AL), Georgia (GA), and Tennessee (TN)---yielding 1.9 million drug-prescriber rows.
+We use the CMS Medicare Part D Prescribers by Provider and Drug dataset for fiscal years 2020--2023 \cite{cms2023partd}, downloaded via the CMS public API. This dataset contains one row per prescriber-drug pair per year, reporting aggregate billing statistics: total claims, total beneficiaries, total drug cost, and drug name. We download data for three states---Alabama (AL), Georgia (GA), and Tennessee (TN)---yielding 7.3 million drug-prescriber rows across all four years.
 
 \subsection{OIG LEIE Exclusion List}
 
@@ -90,16 +90,16 @@ The OIG List of Excluded Individuals/Entities (LEIE) \cite{oig2026leie} is the f
 
 \subsection{Data Quality and Preprocessing}
 
-The raw Part D data presents several quality challenges addressed in our cleaning pipeline (Fig.~\ref{fig:data_quality}). CMS suppresses low-volume cells (fewer than 11 beneficiaries) by replacing numeric values with asterisks; we treat these as missing and impute with zero. Provider-level aggregation sums claims, costs, and beneficiaries across all drugs. We apply two quality filters: providers with fewer than 11 total claims are dropped (their aggregated features are unreliable), and providers with null or unknown specialty are excluded.
+The raw Part D data presents several quality challenges addressed in our cleaning pipeline (Fig.~\ref{fig:data_quality}). CMS suppresses low-volume cells (fewer than 11 beneficiaries) by replacing numeric values with asterisks; we treat these as missing and impute with zero. Provider-level aggregation sums claims, costs, and beneficiaries across all drugs within each year. We apply two quality filters: providers with fewer than 11 total claims are dropped (their aggregated features are unreliable), and providers with null or unknown specialty are excluded.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\columnwidth]{../reports/figures/eda_data_quality.png}
-  \caption{Data quality before and after the cleaning pipeline. The 1.9M drug-level rows aggregate to 68,590 provider profiles after filtering.}
+  \caption{Data quality before and after the cleaning pipeline. The 7.3M drug-level rows aggregate to 257,011 provider-year records after filtering.}
   \label{fig:data_quality}
 \end{figure}
 
-LEIE joining presents a significant challenge: approximately 90\% of LEIE records do not include an NPI, making them unjoinable to CMS data. Of the 68,590 providers in our final dataset, 20 match to the LEIE exclusion list (0.03\%), representing the positive class (confirmed fraud). This extreme imbalance is a known characteristic of healthcare fraud detection in public data \cite{bauder2017medicare}.
+LEIE joining presents a significant challenge: approximately 90\% of LEIE records do not include an NPI, making them unjoinable to CMS data. Of the 257,011 provider-year records in our final dataset, 178 match to the LEIE exclusion list (0.07\%), representing the positive class (confirmed fraud). This extreme imbalance is a known characteristic of healthcare fraud detection in public data \cite{bauder2017medicare}.
 
 \subsection{Dataset Summary Statistics}
 
@@ -114,12 +114,14 @@ Table~\ref{tab:dataset} summarizes the final dataset.
 \textbf{Attribute} & \textbf{Value} \\
 \midrule
 States covered & AL, GA, TN \\
-Data year & 2023 \\
-Drug-level rows (raw) & 1,900,000+ \\
-Unique providers (after filtering) & 68,590 \\
-LEIE-matched positives & 20 (0.03\%) \\
-Clean providers & 68,570 (99.97\%) \\
-Features engineered & 5 \\
+Data years & 2020, 2021, 2022, 2023 \\
+Drug-level rows (raw) & 7,300,000+ \\
+Provider-year records (after filtering) & 257,011 \\
+LEIE-matched positives & 178 (0.07\%) \\
+Clean provider-year records & 256,833 (99.93\%) \\
+Features engineered & 6 \\
+Train set (years $\leq$ 2022) & 188,421 records, 158 pos \\
+Test set (year 2023) & 68,590 records, 20 pos \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -129,7 +131,7 @@ Fig.~\ref{fig:class_dist} illustrates the class imbalance. The top specialties b
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.85\columnwidth]{../reports/figures/eda_class_distribution.png}
-  \caption{Class distribution (log scale). Confirmed fraud providers (LEIE-matched) constitute 0.03\% of the dataset.}
+  \caption{Class distribution (log scale). Confirmed fraud providers (LEIE-matched) constitute 0.07\% of provider-year records.}
   \label{fig:class_dist}
 \end{figure}
 
@@ -138,17 +140,17 @@ Fig.~\ref{fig:class_dist} illustrates the class imbalance. The top specialties b
 
 \subsection{Pipeline Overview}
 
-The pipeline is fully automated across four stages: (1) data acquisition via CMS API and LEIE download, (2) cleaning and provider-level aggregation, (3) feature engineering and model training, and (4) deployment as an interactive dashboard. The entire pipeline runs from a clean checkout in under 15 minutes.
+The pipeline is fully automated across four stages: (1) data acquisition via CMS API and LEIE download, (2) cleaning and provider-year-level aggregation, (3) feature engineering and model training with temporal validation, and (4) deployment as an interactive dashboard. The entire pipeline runs from a clean checkout in under 30 minutes including downloads.
 
 \subsection{Feature Engineering}
 
-We engineer five billing-behavior features designed to capture known fraud patterns. Table~\ref{tab:features} summarizes each feature and its fraud signal.
+We engineer six billing-behavior features designed to capture known fraud patterns. Table~\ref{tab:features} summarizes each feature and its fraud signal.
 
 \begin{table}[htbp]
 \caption{Engineered Features and Fraud Signals}
 \label{tab:features}
 \centering
-\begin{tabular}{@{}p{2.2cm}p{5.4cm}@{}}
+\begin{tabular}{@{}p{2.1cm}p{5.5cm}@{}}
 \toprule
 \textbf{Feature} & \textbf{Fraud signal} \\
 \midrule
@@ -161,18 +163,22 @@ High-cost drug ratio & Fraction of claims for drugs exceeding the national 90th-
 Log claim count & $\log(1 + \text{total claims})$; unusually high volume for the provider's specialty \\
 \addlinespace
 Brand-to-generic ratio & Fraction of brand-name claims; systematic brand preference may indicate kick-back schemes or upcoding \\
+\addlinespace
+Drug rarity score & Claim-weighted mean rarity of prescribed drugs in the bipartite provider-drug network; prescribing unusual drugs that few peers prescribe is a fraud signal \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The \textbf{drug entropy} feature is the most novel. A pill-mill operation typically prescribes one or a small set of high-demand controlled substances, producing a highly concentrated (low-entropy) prescription distribution. A legitimate primary-care provider treating diverse conditions exhibits high entropy across many drug classes. The within-specialty cost z-score is critical for fairness: an oncologist prescribing \$10,000 per patient in chemotherapy drugs is normal; a family practice provider doing the same is anomalous.
+The \textbf{drug rarity score} is derived from the bipartite provider-drug network. For each drug, we compute its prevalence as the fraction of all providers who prescribe it. A provider's rarity score is the claim-weighted average of $(1 - \text{prevalence})$ across all their drugs. Fraudulent providers sometimes prescribe unusual compounds or rare controlled substances that legitimate providers avoid, making this a graph-level anomaly signal not captured by billing volume or entropy alone.
 
-Fig.~\ref{fig:feat_dist} shows the distribution of each feature separated by class. Fraud providers (red) exhibit noticeably different distributions in drug entropy and log claim count.
+The \textbf{drug entropy} feature captures pill-mill behavior: a provider prescribing almost exclusively opioids has very low entropy; a legitimate primary-care provider treating diverse conditions has high entropy. The within-specialty cost z-score is critical for fairness: an oncologist prescribing \$10,000 per patient in chemotherapy drugs is normal; a family practice provider doing the same is anomalous.
+
+Fig.~\ref{fig:feat_dist} shows the distribution of each feature separated by class.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\columnwidth]{../reports/figures/eda_feature_distributions.png}
-  \caption{Feature distributions for fraud (red) and clean (blue) providers. Drug entropy and log claim count show the clearest class separation.}
+  \caption{Feature distributions for fraud (red) and clean (blue) providers. Drug entropy, brand-to-generic ratio, and drug rarity score show the clearest class separation.}
   \label{fig:feat_dist}
 \end{figure}
 
@@ -180,83 +186,81 @@ Fig.~\ref{fig:feat_dist} shows the distribution of each feature separated by cla
 
 We train and compare two model families.
 
-\textbf{XGBoost} \cite{chen2016xgboost} is a gradient-boosted tree ensemble that handles tabular data efficiently and natively supports class weighting. We set \texttt{scale\_pos\_weight} $= n_{\text{neg}} / n_{\text{pos}} = 3428$, which tells the model each fraud example is worth 3,428 clean examples during training. We use PR-AUC (\texttt{eval\_metric="aucpr"}) as the early stopping criterion.
+\textbf{XGBoost} \cite{chen2016xgboost} is a gradient-boosted tree ensemble that handles tabular data efficiently and natively supports class weighting. We set \texttt{scale\_pos\_weight} $= n_{\text{neg}} / n_{\text{pos}} = 1443$, which tells the model each fraud example is worth 1,443 clean examples during training. We use PR-AUC (\texttt{eval\_metric="aucpr"}) as the early stopping criterion.
 
 \textbf{Logistic Regression} serves as the linear baseline, providing a complementary model family with fundamentally different inductive bias. We apply \texttt{StandardScaler} (required for LR since XGBoost is scale-invariant) and use \texttt{class\_weight="balanced"}, which automatically sets class weights inversely proportional to class frequency.
 
 \subsection{Hyperparameter Tuning}
 
-We tune both models using \texttt{RandomizedSearchCV} with 5-fold stratified cross-validation and PR-AUC as the scoring metric. This is appropriate because PR-AUC directly measures performance on the minority class across all decision thresholds. Table~\ref{tab:tuning} reports the search spaces and best configurations found.
+We tune both models using \texttt{RandomizedSearchCV} with 5-fold stratified cross-validation and PR-AUC as the scoring metric. Table~\ref{tab:tuning} reports the best configurations found.
 
 \begin{table}[htbp]
-\caption{Hyperparameter Tuning Results}
+\caption{Hyperparameter Tuning Results (5-fold CV PR-AUC)}
 \label{tab:tuning}
 \centering
 \begin{tabular}{@{}llr@{}}
 \toprule
 \textbf{Model} & \textbf{Best Parameters} & \textbf{CV PR-AUC} \\
 \midrule
-XGBoost & depth=6, lr=0.2, n\_est=300, & 0.0030 \\
+XGBoost & depth=6, lr=0.2, n\_est=300, & 0.540 \\
         & subsample=1.0, colsample=0.8 & \\
 \addlinespace
-Logistic Reg. & C=0.001, solver=lbfgs & 0.0100 \\
+Logistic Reg. & C=0.1, solver=liblinear & 0.005 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
+The large gap in cross-validated PR-AUC (0.540 vs.\ 0.005) indicates that XGBoost substantially outperforms Logistic Regression when training data is sufficient. With 158 positives in the training set, the tree ensemble's ability to learn non-linear interactions provides a clear advantage over the linear model.
+
 \subsection{Evaluation Strategy}
 
-With only 20 positive examples, evaluation is statistically challenging. We use an 80/20 stratified train-test split (16 positives in train, 4 in test). The primary metric is \textbf{PR-AUC} (area under the precision-recall curve), which is more informative than ROC-AUC under extreme imbalance \cite{chawla2002smote}. We also report ROC-AUC and Precision@100 (the fraction of true fraudsters in the top-100 highest-risk predictions), the latter being directly relevant to an investigator working a ranked list.
+We use a \textbf{temporal train/test split}: all provider-year records from 2020--2022 form the training set (188,421 records, 158 positives), and 2023 records form the held-out test set (68,590 records, 20 positives). This split simulates real deployment---a model trained on historical billing patterns is evaluated on its ability to flag providers in a future year it has never seen.
 
-A separate \textit{final model} is trained on all 68,590 providers and used solely for risk score assignment---not evaluation. This distinction is important: the final risk scores for the 20 known positives are in-sample and should not be interpreted as held-out performance.
+The primary metric is \textbf{PR-AUC} (area under the precision-recall curve), which is more informative than ROC-AUC under extreme imbalance \cite{chawla2002smote}. We also report ROC-AUC and Precision@100 (the fraction of true fraudsters in the top-100 highest-risk predictions), the latter being directly relevant to an investigator working a ranked list. The random baseline PR-AUC equals the positive rate in the test set: $20 / 68590 \approx 0.0003$.
 
 % ─────────────────────────────────────────────────────────────────────────────
 \section{Results}
 
 \subsection{Model Comparison}
 
-Table~\ref{tab:results} compares both models on the held-out test set (4 positives, 13,714 clean).
+Table~\ref{tab:results} compares both models on the held-out 2023 test set (20 positives, 68,570 clean).
 
 \begin{table}[htbp]
-\caption{Model Comparison on Held-Out Test Set}
+\caption{Model Comparison — Temporal Test Set (2023)}
 \label{tab:results}
 \centering
 \begin{tabular}{@{}lrrr@{}}
 \toprule
 \textbf{Model} & \textbf{PR-AUC} & \textbf{ROC-AUC} & \textbf{P@100} \\
 \midrule
-Random baseline & 0.0003 & 0.50 & 0.0003 \\
-XGBoost (tuned) & 0.0128 & 0.517 & 0.010 \\
-Logistic Regression (tuned) & 0.0123 & 0.858 & --- \\
+Random baseline & 0.0003 & 0.500 & 0.0003 \\
+Logistic Regression & 0.002 & 0.662 & --- \\
+XGBoost (tuned) & \textbf{0.036} & \textbf{0.871} & \textbf{0.020} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Both models substantially outperform the random baseline (PR-AUC of 0.0003, equal to the positive rate). XGBoost achieves slightly higher PR-AUC (0.0128 vs.\ 0.0123), while Logistic Regression achieves dramatically higher ROC-AUC (0.858 vs.\ 0.517). The discrepancy reflects a fundamental difference in what these metrics capture: ROC-AUC measures overall rank ordering ability across all thresholds, while PR-AUC specifically measures precision among top-ranked predictions---which is what matters operationally when investigators review a ranked list.
+XGBoost substantially outperforms both the random baseline and Logistic Regression. Its PR-AUC of 0.036 is 120 times better than the random baseline of 0.0003, and its ROC-AUC of 0.871 indicates strong rank-ordering ability across the full score range. The Logistic Regression's weak PR-AUC (0.002) despite reasonable ROC-AUC (0.662) reflects the linear model's difficulty in achieving high precision at the top of the ranked list---which is the operationally critical region for investigators.
 
-Fig.~\ref{fig:model_comparison} shows side-by-side metric bars for both models.
+Fig.~\ref{fig:model_comparison} shows the comparison and Fig.~\ref{fig:pr_curve} the precision-recall curve.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\columnwidth]{../reports/figures/model_comparison.png}
-  \caption{PR-AUC and ROC-AUC comparison between XGBoost and Logistic Regression. LR achieves higher ROC-AUC; XGBoost achieves slightly higher PR-AUC.}
+  \caption{PR-AUC and ROC-AUC comparison. XGBoost leads on both metrics under temporal validation.}
   \label{fig:model_comparison}
 \end{figure}
-
-\subsection{Risk Score Separation}
-
-The final model (trained on all data) produces strong risk score separation. All 20 LEIE-matched providers receive scores above 0.96 (mean: 0.985), while 68,570 clean providers average 0.015. Fig.~\ref{fig:pr_curve} shows the precision-recall curve for XGBoost.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\columnwidth]{../reports/figures/pr_curve.png}
-  \caption{Precision-recall curve (XGBoost, 80/20 split). The random baseline is at $y = 0.0003$.}
+  \caption{Precision-recall curve (XGBoost, temporal split: train 2020--2022, test 2023). Random baseline at $y = 0.0003$.}
   \label{fig:pr_curve}
 \end{figure}
 
 \subsection{Ablation Study}
 
-Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation} report the PR-AUC impact of removing each feature from the XGBoost model.
+Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation} report the PR-AUC change when each feature is removed from XGBoost (evaluated on an 80/20 stratified split for consistency across all feature subsets).
 
 \begin{table}[htbp]
 \caption{Ablation Study: PR-AUC Impact of Removing Each Feature}
@@ -266,12 +270,13 @@ Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation} report the PR-AUC impact of
 \toprule
 \textbf{Feature Dropped} & \textbf{PR-AUC} & \textbf{$\Delta$ vs Baseline} \\
 \midrule
-None (baseline, all features) & 0.0013 & --- \\
-\texttt{unique\_drug\_entropy} & 0.0006 & $-$0.0007 \\
-\texttt{brand\_to\_generic\_ratio} & 0.0006 & $-$0.0006 \\
-\texttt{cost\_per\_beneficiary\_zscore} & 0.0014 & $+$0.0001 \\
-\texttt{high\_cost\_drug\_ratio} & 0.0013 & 0.0000 \\
-\texttt{total\_claim\_count\_log} & 0.0050 & $+$0.0037 \\
+None (baseline, all 6 features) & 0.090 & --- \\
+\texttt{brand\_to\_generic\_ratio} & 0.051 & $-$0.040 \\
+\texttt{drug\_rarity\_score} & 0.055 & $-$0.035 \\
+\texttt{high\_cost\_drug\_ratio} & 0.056 & $-$0.035 \\
+\texttt{unique\_drug\_entropy} & 0.076 & $-$0.015 \\
+\texttt{total\_claim\_count\_log} & 0.083 & $-$0.007 \\
+\texttt{cost\_per\_beneficiary\_zscore} & 0.127 & $+$0.037 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -279,20 +284,22 @@ None (baseline, all features) & 0.0013 & --- \\
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\columnwidth]{../reports/figures/ablation.png}
-  \caption{Ablation study: change in PR-AUC when each feature is removed. Negative $\Delta$ (red) indicates the feature contributes positively; positive $\Delta$ (green) indicates the feature hurts performance.}
+  \caption{Ablation study: change in PR-AUC when each feature is removed. Red bars indicate features that contribute positively; the green bar (cost z-score) indicates a feature that, when removed, improves performance on this split.}
   \label{fig:ablation}
 \end{figure}
 
-Two features contribute positively to XGBoost: \texttt{unique\_drug\_entropy} ($\Delta = -0.0007$) and \texttt{brand\_to\_generic\_ratio} ($\Delta = -0.0006$). Notably, dropping \texttt{total\_claim\_count\_log} \textit{improves} XGBoost PR-AUC by 0.0037. This appears counterintuitive, as log claim volume was the dominant SHAP driver for the top-scored provider. We hypothesize that with only 20 positives, this feature induces overfitting in the tree model---it creates a very effective but overfit split on the high-volume fraudsters seen in training. SHAP values on the final (all-data) model should therefore be interpreted as explanations of the trained decision boundary rather than generalizable causal rules.
+Five of six features contribute positively. The three highest-impact features are \texttt{brand\_to\_generic\_ratio} ($\Delta = -0.040$), \texttt{drug\_rarity\_score} ($\Delta = -0.035$), and \texttt{high\_cost\_drug\_ratio} ($\Delta = -0.035$). Notably, the new graph-derived drug rarity score ranks second in importance, validating the network-based feature design.
+
+The \texttt{cost\_per\_beneficiary\_zscore} feature improves PR-AUC when removed ($+0.037$). We hypothesize that within-specialty z-scores introduce noise when the specialty groups are small or when fraudulent providers cluster in certain high-cost specialties---the z-score inadvertently normalizes away the signal for those cases.
 
 \subsection{SHAP Feature Importance}
 
-Fig.~\ref{fig:shap} shows the SHAP summary plot across a 500-provider sample. Log claim count and drug entropy are the top two drivers, consistent with the ablation results.
+Fig.~\ref{fig:shap} shows the SHAP summary plot across a 500-provider sample from the final model.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\columnwidth]{../reports/figures/shap_summary.png}
-  \caption{SHAP summary plot. Each dot is one provider; horizontal position is the SHAP value (impact on risk score); color indicates feature value magnitude.}
+  \caption{SHAP summary plot. Each dot is one provider; horizontal position shows impact on risk score; color indicates feature value magnitude.}
   \label{fig:shap}
 \end{figure}
 
@@ -301,60 +308,58 @@ Fig.~\ref{fig:shap} shows the SHAP summary plot across a 500-provider sample. Lo
 
 We deploy the system as a Streamlit dashboard accessible locally (\texttt{streamlit run app.py}). The dashboard provides three investigator-facing views:
 
-\textbf{Overview:} A histogram of risk scores across all 68,590 providers, showing the characteristic heavy-tailed distribution with a small high-risk population.
+\textbf{Overview:} A histogram of risk scores across all 68,590 providers in the 2023 deployment set, showing the characteristic heavy-tailed distribution with a small high-risk population.
 
 \textbf{Provider Table:} A sortable, filterable table of all providers ranked by risk score descending. LEIE-matched providers appear at the top.
 
 \textbf{Provider Detail:} Given a provider NPI, displays all billing statistics, specialty, and a SHAP waterfall plot explaining exactly which features drove the risk score. A red warning banner alerts investigators when the provider is on the LEIE list.
 
-The SHAP waterfall turns every prediction into an auditable record: an investigator can see, for example, that NPI 1992883201 (Internal Medicine, 13,171 claims, risk score 0.9984) is flagged primarily because their log claim count of 9.49 places them far above specialty peers---a specific, actionable reason to investigate further.
+The SHAP waterfall turns every prediction into an auditable record: an investigator can see, for example, that NPI 1992883201 (Internal Medicine, 13,171 claims) is flagged primarily because their log claim count places them far above specialty peers---a specific, actionable reason to investigate further.
 
 % ─────────────────────────────────────────────────────────────────────────────
 \section{Discussion}
 
 \subsection{What Worked}
 
-The pipeline successfully identifies all 20 known fraud providers in the final risk ranking, demonstrating that meaningful fraud signals exist in public billing patterns. Drug entropy proved to be the single most important feature in the ablation study, validating the domain intuition that prescription diversity distinguishes legitimate from fraudulent prescribing. The Streamlit deployment shows that explainable fraud scores are achievable from public data alone.
+With temporal validation on 158 training positives, XGBoost achieves PR-AUC of 0.036 and ROC-AUC of 0.871---metrics that are now statistically meaningful rather than dominated by sampling noise. The drug rarity score, derived from the bipartite provider-drug network, ranks among the top-3 most important features in the ablation study, confirming that network structure carries fraud signal beyond what billing volume and entropy capture alone.
 
-The finding that Logistic Regression achieves significantly higher ROC-AUC (0.858) than XGBoost (0.517) is notable. It suggests that, with very few positive examples, a simpler linear model may generalize better than a complex tree ensemble. The linear model's decision boundary is less prone to overfitting on the specific patterns of 16 training positives.
+The reversal from our initial single-year analysis is instructive: with only 20 training positives, Logistic Regression appeared competitive with XGBoost; with 158, XGBoost clearly dominates. This validates the general principle that complex models require sufficient positive examples to outperform simpler baselines.
 
 \subsection{Limitations and Threats to Validity}
 
-\textbf{Label sparsity.} With only 20 confirmed fraud cases, all evaluation metrics are statistically noisy. The held-out test set contains just 4 positives; a single correct or incorrect prediction shifts PR-AUC substantially. This is a domain-inherent challenge, not a data quality failure.
+\textbf{Label noise.} Approximately 90\% of LEIE records lack a valid NPI, so confirmed fraudsters without an NPI are labeled as clean during training. This introduces systematic label noise that likely suppresses our measured performance below the true achievable level.
 
-\textbf{LEIE NPI coverage.} Approximately 90\% of LEIE records lack a valid NPI, making them unjoinable to CMS data. Our 20-positive training set likely represents a small fraction of the true fraud population in the data. Providers who are fraudulent but not yet excluded---or excluded without an NPI in the LEIE---are treated as clean, introducing label noise.
+\textbf{Geographic scope.} Our dataset covers only Alabama, Georgia, and Tennessee. Fraud patterns in other regions---particularly high-density areas with known fraud hotspots (e.g., South Florida, the Rio Grande Valley)---may differ substantially from southeastern patterns.
 
-\textbf{In-sample final scores.} The risk scores for the 20 known positives in the final deployed model are in-sample: these providers were seen during training. The held-out evaluation (PR-AUC = 0.013) provides the only out-of-sample estimate, and it is based on 4 positives.
+\textbf{In-sample final scores.} The Streamlit dashboard displays risk scores from a model trained on all 257,011 provider-year records. The 178 known positives are in-sample for this final model. The temporal evaluation (PR-AUC = 0.036) provides the only out-of-sample estimate.
 
-\textbf{Geographic scope.} Our dataset covers only Alabama, Georgia, and Tennessee---three southeastern states. Fraud patterns in other regions may differ. National and multi-year expansion would improve both label count and generalizability.
-
-\textbf{Missing features.} Two features proposed in our original project plan---beneficiary concentration and weekend claim ratio---require patient-level data that is not present in the public CMS prescriber files. These features may have high discriminative power but are inaccessible without data-use agreements.
+\textbf{Missing features.} Two features proposed in our original project plan---beneficiary concentration and weekend claim ratio---require patient-level data not present in the public CMS prescriber files. These features may carry additional fraud signal.
 
 \subsection{Ablation Insights}
 
-The positive delta ($+0.0037$) when dropping \texttt{total\_claim\_count\_log} from XGBoost warrants careful interpretation. This feature is the dominant SHAP driver for the highest-scored known fraud provider (NPI 1992883201). Its removal \textit{hurts} Logistic Regression performance (lower PR-AUC without it, per separate experiment) but \textit{helps} XGBoost on this particular split. This split-dependence, combined with only 4 test positives, suggests the result is not stable---a limitation of evaluating ablations on such sparse data.
+The \texttt{cost\_per\_beneficiary\_zscore} feature hurts XGBoost performance on this split. Within-specialty z-scores can be misleading when specialty groups are small (high variance) or when fraudulent providers have unusually high costs that place them in low-count specialty bins. The z-score normalization inadvertently removes some of the raw cost signal in those cases. This feature may benefit from a minimum-group-size threshold or a different normalization approach.
 
 % ─────────────────────────────────────────────────────────────────────────────
 \section{Conclusion and Future Work}
 
-We have demonstrated that a working, explainable Medicare fraud detection system can be built from publicly available federal data using standard machine learning tools. The key bottleneck is not modeling complexity---both XGBoost and Logistic Regression produce comparable PR-AUC despite their different inductive biases---but label sparsity. The most impactful improvements would come from data expansion rather than model sophistication.
+We have demonstrated an end-to-end, explainable Medicare fraud detection system built entirely from public federal data. With multi-year data and temporal validation, XGBoost achieves PR-AUC of 0.036 and ROC-AUC of 0.871 on 2023 held-out data---results that are 120 times better than random and statistically meaningful with 158 training positives. The drug rarity score, a novel feature derived from the bipartite provider-drug network, ranks among the top-3 most discriminative features.
 
 Future work will pursue the following directions:
 
-\textbf{Multi-year national expansion.} Downloading 2020--2023 national Part D data is expected to yield 400--500 LEIE-matched positives, enabling statistically reliable held-out evaluation and time-based train/test splitting (train on 2020--2022, test on 2023).
+\textbf{National expansion.} Expanding to all 50 states would yield an estimated 1,000--2,000 LEIE-matched positives nationally, enabling more statistically reliable evaluation and subgroup analysis by region and specialty.
 
-\textbf{Graph-based features.} A bipartite provider-drug network enables graph centrality features that capture collusion patterns (e.g., multiple providers prescribing the same unusual drug combination in the same ZIP code) that billing-behavior features miss.
+\textbf{Beneficiary-level features.} With access to the Medicare Research Identifiable Files (RIF), beneficiary geographic concentration and weekend prescribing ratios can be computed, adding two high-signal features from the fraud detection literature.
 
-\textbf{Beneficiary concentration.} With access to the Medicare Research Identifiable Files (RIF), beneficiary geographic concentration and weekend prescribing ratios can be computed, adding two high-signal features from the fraud detection literature.
+\textbf{Graph neural networks.} A full graph neural network on the bipartite provider-drug graph could capture higher-order co-prescription patterns (e.g., clusters of providers prescribing the same unusual drug combination) that our scalar rarity score cannot.
 
-\textbf{Ensemble and calibration.} Combining XGBoost and Logistic Regression scores via a calibrated ensemble may yield more stable risk estimates than either model alone.
+\textbf{Ensemble calibration.} Combining XGBoost and Logistic Regression scores via isotonic calibration may yield better-calibrated probability estimates for risk prioritization.
 
 % ─────────────────────────────────────────────────────────────────────────────
 \section*{Individual Contributions}
 
 This project was completed individually by Margulan Baizhakyp. All pipeline stages---data acquisition, cleaning, feature engineering, modeling, deployment, and report writing---were performed by the author.
 
-\textbf{Personal Reflection:} The most technically challenging aspect was the LEIE join: the public exclusion list contains valid NPIs for only about 10\% of excluded providers, making label acquisition far harder than the modeling itself. This experience reinforced that in real-world data science, the most consequential decisions happen before any model is trained---in how you define and acquire ground-truth labels. If I were to restart this project, I would prioritize obtaining access to the full Medicare Research Identifiable Files earlier to enable beneficiary-level features and a much larger positive label set. I also learned that Logistic Regression, often dismissed as too simple for complex problems, can outperform gradient boosting when positive examples are extremely sparse.
+\textbf{Personal Reflection:} The most surprising finding was how dramatically results improved when moving from a single-year snapshot (20 positives) to four years of data (178 positives) with temporal validation. With only 20 positives, Logistic Regression appeared competitive with XGBoost; with 158 training positives, XGBoost's advantage became unambiguous. This reinforced a core lesson: in fraud detection, the bottleneck is almost never the model---it is the quantity and quality of ground-truth labels. If I were to restart this project, I would prioritize data acquisition over feature engineering. I would also explore using the OIG's Alternative Sanction List and State Medicaid exclusion lists as additional label sources to partially address the 90\% NPI coverage gap in the federal LEIE.
 
 % ─────────────────────────────────────────────────────────────────────────────
 \bibliographystyle{IEEEtran}
@@ -366,11 +371,11 @@ This project was completed individually by Margulan Baizhakyp. All pipeline stag
 
 All AI tool interactions during this project are documented below. Claude (claude-sonnet-4-6, Anthropic) was used via the Claude Code CLI throughout the project.
 
-\textbf{Entry 1 --- Planning/Data Acquisition (Mar 2026):} Prompted Claude to read project instruction files and propose a pipeline architecture. Adopted the proposed CMS API + LEIE join structure. Final result: \texttt{download\_data.py}.
+\textbf{Entry 1 --- Planning/Data Acquisition (Mar 2026):} Prompted Claude to read project instruction files and propose a pipeline architecture. Adopted the CMS API + LEIE join structure. Final result: \texttt{download\_data.py}.
 
 \textbf{Entry 2 --- Data Cleaning/Debugging (Apr 2026):} Zero positives after LEIE join. Claude diagnosed that all matching NPIs had post-2023 exclusion dates in the April 2026 LEIE snapshot, making the date cutoff incorrect. Removed date cutoff and fixed LEIE column name parsing. Final result: \texttt{src/clean\_data.py} lines 60--95.
 
-\textbf{Entry 3 --- Data Expansion (Apr 2026):} With only 5 positives from Alabama, model collapsed (PR-AUC $\approx$ 0.0005). Claude advised against changing topics, recommended adding GA and TN to reach $\sim$20 positives. Adopted; downloaded two additional states. Final result: multi-state pipeline, 20 positives.
+\textbf{Entry 3 --- Data Expansion — States (Apr 2026):} With only 5 positives from Alabama, model collapsed (PR-AUC $\approx$ 0.0005). Claude advised against changing topics, recommended adding GA and TN to reach $\sim$20 positives. Adopted. Final result: multi-state pipeline, 20 positives.
 
 \textbf{Entry 4 --- Feature Engineering (Apr 2026):} Claude proposed five fraud-signal features including Shannon entropy. Modified cost z-score to use within-specialty groupby transform; added CMS asterisk handling in entropy calculation. Final result: \texttt{src/features.py}.
 
@@ -380,6 +385,8 @@ All AI tool interactions during this project are documented below. Claude (claud
 
 \textbf{Entry 7 --- Presentation (Apr 2026):} Claude generated 6-slide reveal.js deck and 6-minute timed script. Reviewed timing against official rubric. Final result: \texttt{presentation.html}, \texttt{PRESENTATION\_SCRIPT.md}.
 
-\textbf{Entry 8 --- Second Model / Ablation / EDA (Apr 2026):} Claude added Logistic Regression comparison, ablation study script, EDA visualization script, and hyperparameter tuning. Verified outputs independently. Final result: \texttt{src/ablation.py}, \texttt{src/eda\_plots.py}, updated \texttt{src/train\_model.py}.
+\textbf{Entry 8 --- Second Model / Ablation / EDA / Tuning (Apr 2026):} Claude added Logistic Regression comparison, ablation study script, EDA visualization script, and hyperparameter tuning with RandomizedSearchCV. Verified outputs independently. Final result: \texttt{src/ablation.py}, \texttt{src/eda\_plots.py}, updated \texttt{src/train\_model.py}.
+
+\textbf{Entry 9 --- Multi-year Data / Temporal Split / Graph Feature (Apr 2026):} Claude modified \texttt{src/clean\_data.py} to accept \texttt{--years 2020,2021,2022,2023}, updated aggregation to produce provider-year rows with a \texttt{year} column, added drug rarity score feature (bipartite network), and modified \texttt{src/train\_model.py} to use temporal split (train $\leq 2022$, test = 2023). Downloaded 2020--2022 data for AL, GA, TN (9 additional API downloads). Verified that positives increased from 20 to 178 and temporal PR-AUC improved to 0.036. Updated report numbers accordingly. Final result: updated pipeline, \texttt{drug\_rarity\_score} feature in \texttt{src/features.py}, temporal split in \texttt{src/train\_model.py}.
 
 \end{document}

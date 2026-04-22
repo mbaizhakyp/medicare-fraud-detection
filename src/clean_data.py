@@ -21,48 +21,52 @@ RAW_DIR = Path("data/raw")
 PROCESSED_DIR = Path("data/processed")
 
 
-def load_partd(states: list, year: int) -> pd.DataFrame:
-    """Load and concatenate Part D parquet files for one or more states."""
+def load_partd(states: list, years: list) -> pd.DataFrame:
+    """Load and concatenate Part D parquet files for one or more states and years."""
     frames = []
-    for state in states:
-        path = RAW_DIR / f"partd_{state}_{year}.parquet"
-        if not path.exists():
-            log.warning("CMS data not found at %s — skipping state %s", path, state)
-            continue
-        log.info("Loading Part D data from %s", path)
-        df = pd.read_parquet(path)
-        log.info("  %s: %d rows", state, len(df))
-        frames.append(df)
+    for year in years:
+        for state in states:
+            path = RAW_DIR / f"partd_{state}_{year}.parquet"
+            if not path.exists():
+                log.warning("CMS data not found at %s — skipping", path)
+                continue
+            log.info("Loading %s", path)
+            df = pd.read_parquet(path)
+            df["year"] = year
+            log.info("  %s %d: %d rows", state, year, len(df))
+            frames.append(df)
     if not frames:
         raise FileNotFoundError("No CMS parquet files found. Run download_data.py first.")
     combined = pd.concat(frames, ignore_index=True)
-    log.info("Combined: %d rows, %d columns, across %d states", len(combined), len(combined.columns), len(frames))
+    log.info("Combined: %d rows across %d states × %d years", len(combined), len(states), len(years))
     return combined
 
 
 def aggregate_to_provider(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Aggregate drug-level rows to one row per provider (NPI).
+    Aggregate drug-level rows to one row per (provider, year).
 
     Returns:
-        providers: one row per NPI with summary stats
-        long_df:   the original drug-level frame (kept for entropy feature)
+        providers: one row per (NPI, year) with summary stats
+        long_df:   the original drug-level frame (kept for entropy / graph features)
     """
+    has_year = "year" in df.columns
     log.info("Starting aggregation — %d rows, %d unique NPIs", len(df), df["Prscrbr_NPI"].nunique())
 
-    # Normalize NPI to string, zero-pad to 10 digits
     df = df.copy()
     df["Prscrbr_NPI"] = df["Prscrbr_NPI"].astype(str).str.strip().str.zfill(10)
 
-    # CMS suppresses low-volume counts as "*" — treat as NaN so sums still work
     for col in ["Tot_Clms", "Tot_Drug_Cst", "Tot_Benes"]:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col].astype(str).str.replace("*", "", regex=False), errors="coerce")
 
-    # Use Tot_Clms as the claim-count column for entropy (preserved in long_df)
-    long_df = df[["Prscrbr_NPI", "Brnd_Name", "Gnrc_Name", "Tot_Clms", "Tot_Drug_Cst"]].copy()
+    long_cols = ["Prscrbr_NPI", "Brnd_Name", "Gnrc_Name", "Tot_Clms", "Tot_Drug_Cst"]
+    if has_year:
+        long_cols.append("year")
+    long_df = df[long_cols].copy()
 
-    agg = df.groupby("Prscrbr_NPI").agg(
+    group_cols = ["Prscrbr_NPI", "year"] if has_year else ["Prscrbr_NPI"]
+    agg = df.groupby(group_cols).agg(
         total_claim_count=("Tot_Clms", "sum"),
         total_drug_cost=("Tot_Drug_Cst", "sum"),
         total_beneficiaries=("Tot_Benes", "sum"),
@@ -71,7 +75,7 @@ def aggregate_to_provider(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]
         city=("Prscrbr_City", lambda x: x.mode().iloc[0] if len(x.mode()) > 0 else np.nan),
     ).reset_index()
 
-    log.info("After aggregation: %d providers", len(agg))
+    log.info("After aggregation: %d provider-year rows", len(agg))
     return agg, long_df
 
 
@@ -179,14 +183,15 @@ def sanity_check(providers: pd.DataFrame) -> None:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--states", default="AL,GA,TN", help="Comma-separated state codes")
-    parser.add_argument("--year", type=int, default=2023)
+    parser.add_argument("--years", default="2023", help="Comma-separated years, e.g. 2020,2021,2022,2023")
     args = parser.parse_args()
     states = [s.strip().upper() for s in args.states.split(",")]
+    years = [int(y.strip()) for y in args.years.split(",")]
 
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 
     # 1. Load and aggregate Part D
-    raw = load_partd(states, args.year)
+    raw = load_partd(states, years)
     providers, long_df = aggregate_to_provider(raw)
 
     # 2. Load LEIE

@@ -7,13 +7,13 @@
       "learning_rate": 0.2,
       "colsample_bytree": 0.8
     },
-    "best_cv_pr_auc": 0.0030383936534203715
+    "best_cv_pr_auc": 0.5403631848019452
   },
   "LogisticRegression": {
     "best_params": {
-      "clf__solver": "lbfgs",
-      "clf__C": 0.001
+      "clf__solver": "liblinear",
+      "clf__C": 0.1
     },
-    "best_cv_pr_auc": 0.010008409334180086
+    "best_cv_pr_auc": 0.0050111663347478
   }
 }

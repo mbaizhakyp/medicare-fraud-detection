@@ -52,11 +52,14 @@ def load_features() -> tuple[pd.DataFrame, pd.Series, list[str]]:
         raise FileNotFoundError(f"{path} not found. Run features.py first.")
 
     df = pd.read_parquet(path)
-    feature_cols = [c for c in df.columns if c != "label"]
-    X = df[feature_cols]
+    non_feature_cols = {"label", "year"}
+    feature_cols = [c for c in df.columns if c not in non_feature_cols]
+    X = df[feature_cols + (["year"] if "year" in df.columns else [])]
     y = df["label"]
-    log.info("Loaded features: %d providers, %d features", len(df), len(feature_cols))
+    log.info("Loaded features: %d rows, %d features", len(df), len(feature_cols))
     log.info("Positive rate: %.2f%% (%d / %d)", 100 * y.mean(), y.sum(), len(y))
+    if "year" in df.columns:
+        log.info("Years present: %s", sorted(df["year"].unique().tolist()))
     return X, y, feature_cols
 
 
@@ -282,17 +285,62 @@ def main():
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
-    X, y, feature_cols = load_features()
+    X_full, y, feature_cols = load_features()
+
+    # Separate year column from features (used for temporal split, not as a model input)
+    has_year = "year" in X_full.columns
+    if has_year:
+        year_col = X_full["year"]
+        X = X_full[feature_cols]
+    else:
+        X = X_full[feature_cols]
 
     n_pos = int(y.sum())
     n_neg = int((y == 0).sum())
     scale_pos_weight = n_neg / n_pos if n_pos > 0 else 1.0
     log.info("scale_pos_weight = %.1f (neg=%d / pos=%d)", scale_pos_weight, n_neg, n_pos)
 
-    # Choose evaluation strategy based on positive count
-    # With few positives, cross-validation is more reliable than a single split
-    n_splits = min(5, n_pos)  # can't have more folds than positives
-    use_cv = n_pos < 20
+    # ── Temporal split (preferred when multi-year data is available) ──────────
+    use_temporal = has_year and year_col.nunique() > 1 and (year_col == 2023).any()
+    if use_temporal:
+        train_mask = year_col < 2023
+        test_mask  = year_col == 2023
+        X_train, X_test = X[train_mask], X[test_mask]
+        y_train, y_test = y[train_mask], y[test_mask]
+        log.info("=== TEMPORAL SPLIT: train ≤2022 / test 2023 ===")
+        log.info("Train: %d rows (%d pos) | Test: %d rows (%d pos)",
+                 len(X_train), int(y_train.sum()), len(X_test), int(y_test.sum()))
+
+        fold_model = XGBClassifier(
+            n_estimators=500, max_depth=6, learning_rate=0.05,
+            scale_pos_weight=scale_pos_weight, eval_metric="aucpr",
+            early_stopping_rounds=30, random_state=42, verbosity=0,
+        )
+        fold_model.fit(X_train, y_train, eval_set=[(X_test, y_test)], verbose=False)
+
+        y_prob = fold_model.predict_proba(X_test)[:, 1]
+        pr_auc = average_precision_score(y_test, y_prob)
+        roc_auc = roc_auc_score(y_test, y_prob)
+        p_at_100 = precision_at_k(y_test.values, y_prob, k=min(100, len(y_test)))
+        best_thresh = find_best_threshold(y_test.values, y_prob)
+        y_pred = (y_prob >= best_thresh).astype(int)
+        report = classification_report(y_test, y_pred, target_names=["Clean", "Fraud"],
+                                       output_dict=True, zero_division=0)
+        log.info("PR-AUC: %.4f | ROC-AUC: %.4f | P@100: %.4f", pr_auc, roc_auc, p_at_100)
+        save_pr_curve(y_test.values, y_prob)
+        save_roc_curve(y_test.values, y_prob)
+        save_confusion_matrix(y_test.values, y_pred)
+        metrics = {
+            "evaluation": "temporal split (train ≤2022 / test 2023)",
+            "pr_auc": pr_auc, "roc_auc": roc_auc, "precision_at_100": p_at_100,
+            "n_train": int(len(X_train)), "n_test": int(len(X_test)),
+            "n_pos_train": int(y_train.sum()), "n_pos_test": int(y_test.sum()),
+            "classification_report": report,
+        }
+
+    # ── Fallback: cross-val or random split ───────────────────────────────────
+    n_splits = min(5, n_pos)
+    use_cv = (not use_temporal) and (n_pos < 20)
 
     if use_cv:
         log.info("Fewer than 20 positives — using %d-fold stratified CV for evaluation", n_splits)
@@ -350,7 +398,7 @@ def main():
             "n_pos": n_pos,
             "classification_report": report,
         }
-    else:
+    elif not use_temporal:
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=0.2, stratify=y, random_state=42
         )

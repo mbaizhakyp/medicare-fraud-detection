@@ -70,7 +70,7 @@ def main():
         raise FileNotFoundError(f"{path} not found. Run features.py first.")
 
     df = pd.read_parquet(path)
-    feature_cols = [c for c in df.columns if c != "label"]
+    feature_cols = [c for c in df.columns if c not in {"label", "year"}]
     X = df[feature_cols]
     y = df["label"]
 

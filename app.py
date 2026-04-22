@@ -98,7 +98,7 @@ def sidebar():
         st.markdown(
             "**CS 551 — Graduate Data Science, Spring 2026**\n\n"
             "This dashboard uses an XGBoost model trained on CMS Medicare Part D "
-            "prescriber data (Southeast US: AL, GA, TN — 2023) to flag providers at high risk of "
+            "prescriber data (Southeast US: AL, GA, TN — 2020–2023) to flag providers at high risk of "
             "Medicare fraud, using the OIG LEIE exclusion list as ground-truth labels.\n\n"
             "_Class project using public data only. Not for clinical or legal use._"
         )
@@ -129,19 +129,21 @@ def view_overview(predictions: pd.DataFrame, providers: pd.DataFrame) -> None:
     ax.axvline(0.5, color="red", linestyle="--", label="High-risk threshold (0.5)")
     ax.set_xlabel("Risk Score (model probability of fraud)")
     ax.set_ylabel("Number of Providers")
-    ax.set_title("Distribution of Fraud Risk Scores — Southeast US (AL, GA, TN) 2023")
+    ax.set_title("Distribution of Fraud Risk Scores — Southeast US (AL, GA, TN) 2020–2023")
     ax.legend()
     st.pyplot(fig)
     plt.close(fig)
 
     st.markdown("### How it works")
     st.markdown(
-        "The model uses 5 billing behavior features:\n"
+        "The model uses 6 billing behavior features:\n"
         "- **Cost per beneficiary z-score** — how far above peers in the same specialty\n"
         "- **Drug entropy** — diversity of prescribed drugs (low = pill-mill signal)\n"
         "- **High-cost drug ratio** — fraction of claims for premium-priced drugs\n"
         "- **Log claim volume** — total claims (log-scaled)\n"
-        "- **Brand-to-generic ratio** — preference for brand names over generics\n\n"
+        "- **Brand-to-generic ratio** — preference for brand names over generics\n"
+        "- **Drug rarity score** — claim-weighted mean rarity of prescribed drugs (bipartite network signal)\n\n"
+        "Trained on 2020–2022 data; tested on held-out 2023 data (temporal split). "
         "Providers on the OIG LEIE exclusion list are used as ground-truth fraud labels."
     )
 

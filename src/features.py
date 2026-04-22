@@ -145,19 +145,63 @@ def brand_to_generic_ratio(providers: pd.DataFrame, long_df: pd.DataFrame) -> pd
     return result.rename("brand_to_generic_ratio")
 
 
+def drug_rarity_score(providers: pd.DataFrame, long_df: pd.DataFrame) -> pd.Series:
+    """
+    Mean rarity of a provider's prescribed drugs, derived from the
+    bipartite provider-drug network.
+
+    For each drug, rarity = 1 / (number of providers who prescribe it).
+    A provider's score is the claim-weighted average rarity across all their drugs.
+
+    Fraud signal: fraudulent providers sometimes prescribe unusual drug combinations
+    or rare high-cost compounds that few legitimate providers use. High rarity score
+    indicates the provider's drug mix is atypical for the network — a graph-level
+    anomaly not captured by billing volume or entropy alone.
+    """
+    long_df = long_df.copy()
+    long_df["Prscrbr_NPI"] = long_df["Prscrbr_NPI"].astype(str).str.strip().str.zfill(10)
+    long_df["Tot_Clms"] = pd.to_numeric(
+        long_df["Tot_Clms"].astype(str).str.replace("*", "", regex=False), errors="coerce"
+    ).fillna(0)
+
+    # Number of distinct providers per drug (degree in bipartite graph)
+    drug_provider_count = long_df.groupby("Brnd_Name")["Prscrbr_NPI"].nunique()
+    total_providers = long_df["Prscrbr_NPI"].nunique()
+    # Normalize: fraction of providers who prescribe this drug (0=rare, 1=universal)
+    drug_prevalence = (drug_provider_count / total_providers).rename("prevalence")
+
+    long_df["rarity"] = 1.0 - long_df["Brnd_Name"].map(drug_prevalence).fillna(1.0)
+
+    # Claim-weighted mean rarity per provider
+    def _weighted_rarity(g):
+        w = g["Tot_Clms"].values
+        r = g["rarity"].values
+        total = w.sum()
+        return float((w * r).sum() / total) if total > 0 else float(r.mean())
+
+    rarity_map = long_df.groupby("Prscrbr_NPI").apply(_weighted_rarity)
+    result = providers["Prscrbr_NPI"].map(rarity_map).fillna(0.5)
+    return result.rename("drug_rarity_score")
+
+
 def build_feature_matrix(providers: pd.DataFrame, long_df: pd.DataFrame) -> pd.DataFrame:
-    """Assemble all features into one dataframe indexed by NPI."""
-    log.info("Building feature matrix for %d providers", len(providers))
+    """Assemble all features into one dataframe indexed by NPI (or NPI+year)."""
+    log.info("Building feature matrix for %d provider-year rows", len(providers))
     providers = providers.copy()
     providers["Prscrbr_NPI"] = providers["Prscrbr_NPI"].astype(str).str.strip().str.zfill(10)
 
+    has_year = "year" in providers.columns
+
     features = pd.DataFrame({"Prscrbr_NPI": providers["Prscrbr_NPI"].values})
+    if has_year:
+        features["year"] = providers["year"].values
 
     features["cost_per_beneficiary_zscore"] = cost_per_beneficiary_zscore(providers).values
     features["unique_drug_entropy"] = unique_drug_entropy(providers, long_df).values
     features["high_cost_drug_ratio"] = high_cost_drug_ratio(providers, long_df).values
     features["total_claim_count_log"] = total_claim_count_log(providers).values
     features["brand_to_generic_ratio"] = brand_to_generic_ratio(providers, long_df).values
+    features["drug_rarity_score"] = drug_rarity_score(providers, long_df).values
     features["label"] = providers["label"].values
 
     features = features.set_index("Prscrbr_NPI")

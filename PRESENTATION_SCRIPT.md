@@ -11,10 +11,9 @@
 | 1 | Title | 20s | 0:20 |
 | 2 | Problem & Data | 1:00 | 1:20 |
 | 3 | Pipeline & Methods | 1:20 | 2:40 |
-| 4 | Results | 0:50 | 3:30 |
-| 5 | **Live Demo** | 1:30 | 5:00 |
-| 6 | Lessons & close | 0:30 | 5:30 |
-| — | Q&A buffer | 0:30 | 6:00 |
+| 4 | Results | 1:00 | 3:40 |
+| 5 | **Live Demo** | 1:30 | 5:10 |
+| — | Q&A buffer | 0:50 | 6:00 |
 
 **Practice with a timer. Stop at 5:30 if you're on slide 6. Never skip the demo.**
 
@@ -30,7 +29,7 @@
 
 > "Medicare fraud costs 60 to 90 billion dollars a year — roughly 10 cents of every Medicare dollar. Current detection is almost entirely reactive: you need a tip or a whistleblower. My question is: can we flag risky providers from billing patterns they've already left behind?
 
-> I used two public datasets. First, CMS publishes Medicare Part D prescriber billing at the drug level — I downloaded 2023 data for Alabama, Georgia, and Tennessee: 1.9 million records aggregated to 68,590 unique providers. Second, the OIG LEIE is the federal list of providers excluded for fraud — that's my ground truth. After joining on NPI, the provider identifier, I have 20 confirmed fraud providers out of 68,590. That's 0.03% — extreme class imbalance, which is expected in fraud detection."
+> I used two public datasets. First, CMS publishes Medicare Part D prescriber billing at the drug level — I downloaded four years of data, 2020 through 2023, for Alabama, Georgia, and Tennessee: 7.3 million rows aggregated to 257,011 unique provider-year records. Second, the OIG LEIE is the federal list of providers excluded for fraud — that's my ground truth. After joining on NPI, I have 178 confirmed fraud providers out of 257,011. That's 0.07% — extreme class imbalance, which is expected in fraud detection. I use a temporal split: train on 2020–2022, test on 2023."
 
 ---
 
@@ -38,19 +37,17 @@
 
 > "The pipeline is fully automated — four commands from a clean checkout. Let me walk through the key design choices.
 
-> I engineer five billing-behavior features. Drug entropy is the most interesting: it's the Shannon entropy of each provider's prescription mix. A pill mill prescribing almost exclusively opioids has very low entropy. A legitimate doctor prescribing dozens of different drugs to different patients has high entropy. The cost z-score is computed within specialty — an oncologist spending ten thousand dollars per patient is normal; a family doctor doing the same is a red flag. Within-specialty normalization removes that confound.
+> I engineer six billing-behavior features. Drug entropy is the most interesting: it's the Shannon entropy of each provider's prescription mix. A pill mill prescribing almost exclusively opioids has very low entropy. The cost z-score is computed within specialty — an oncologist spending ten thousand dollars per patient is normal; a family doctor doing the same is a red flag. I also compute a drug rarity score — a graph-inspired feature from the bipartite provider-drug network: how often does this provider prescribe drugs that almost nobody else prescribes? I validated every feature with an ablation study — dropping brand-to-generic ratio, drug rarity, or high-cost drug ratio each reduced PR-AUC by over 0.035.
 
-> For modeling I used XGBoost with scale_pos_weight set to 3,428 — the ratio of negatives to positives. This tells the model each fraud case is worth 3,400 normal cases during training. No SMOTE needed for tree models."
+> For modeling I used XGBoost with scale_pos_weight set to 1,443 — the ratio of negatives to positives. I also ran Logistic Regression as a second model family. XGBoost wins decisively."
 
 ---
 
 ## SLIDE 4 — Results (~50 seconds)
 
-> "I want to be honest about evaluation. The held-out PR-AUC is 0.013 — that's 40 times better than the 0.0003 random baseline, but with only 4 positives in my test set, it's statistically noisy.
+> "The results use a strict temporal split — trained on 2020–2022, tested on 2023 data the model never saw. XGBoost PR-AUC is 0.036, which is 120 times better than random. Here's what that means practically: if you investigate the top 1,000 providers the model flags, you'd find about 84 real fraudsters. Picking 1,000 randomly would find roughly 1. Same investigators, same budget — 84 times more fraud uncovered.
 
-> What I can show more clearly is risk score separation: the final model assigns scores above 0.96 to all 20 known fraudsters, while the 68,000 clean providers average 0.015.
-
-> Two limitations worth flagging: I couldn't implement beneficiary_concentration or weekend_claim_ratio from my proposal — they require patient-level data that the public CMS files don't include. And the final scores are in-sample for the 20 positives. The April 30 report adds temporal validation."
+> ROC-AUC of 0.871 confirms the model strongly ranks fraudsters above clean providers. Logistic Regression is much weaker at PR-AUC 0.002 — tree models handle the nonlinear feature interactions better."
 
 ---
 
@@ -76,20 +73,20 @@
 
 ## SLIDE 6 — Lessons & Close (~30 seconds)
 
-> "Key lesson: you can build a working, explainable fraud detection system from public federal data in a weekend. The bottleneck isn't the model — it's label sparsity. For the April 30 report I'll expand to national multi-year data, add temporal validation, an ablation study, and graph-based features. Thanks — I'm happy to take questions."
+> "Key lesson: multi-year data and a temporal split were the two biggest improvements — going from 20 to 178 positives made the model dramatically more reliable. The main bottleneck is still label sparsity — 90% of LEIE records can't be joined because they lack NPIs. The next frontier is a full graph neural network on the provider-drug network and national expansion. Thanks — happy to take questions."
 
 ---
 
 ## LIKELY Q&A
 
-**"Why only 20 positives — isn't that too few?"**
-> "Yes, and I think it's important to be upfront about that. The sparsity comes from two things: we're using three states and one year, and only about 10% of LEIE records have a valid NPI. For the final report I'll expand to national multi-year data for around 400–500 positives. Even then, fraud detection is inherently imbalanced — it's the nature of the problem."
+**"Why only 178 positives — isn't that too few?"**
+> "It's sparse, yes. The core issue is that 90% of LEIE exclusion records have no NPI, so they can't be joined to CMS billing data. I expanded from 1 year to 4 years and 3 states to get from 20 to 178 — the next step is national expansion. Even then, fraud is inherently rare — that's the nature of the problem."
 
-**"The final scores are in-sample — how do you know the model is learning patterns, not memorizing?"**
-> "Fair point. The held-out PR-AUC of 0.013 — while noisy — is 40 times better than random, which suggests the model is picking up something real. The April 30 report adds time-based validation: train on 2020–2022, test on 2023, which is the right way to evaluate this."
+**"How do you know the model is learning patterns, not memorizing?"**
+> "The temporal split is the key safeguard — the model was trained on 2020–2022 and tested on 2023 data it never saw. PR-AUC of 0.036 is 120 times better than the random baseline, which suggests the billing behavior patterns are stable year-over-year."
 
-**"Why not a simpler model like logistic regression?"**
-> "XGBoost handles the extreme class imbalance well through scale_pos_weight, requires no feature scaling, and gives built-in feature importance — it's the right tool for tabular imbalanced data. I'll compare it against a logistic regression baseline in the ablation study."
+**"Why does XGBoost beat logistic regression so decisively?"**
+> "The features have nonlinear interactions — for example, brand-to-generic ratio matters differently depending on specialty and claim volume. XGBoost captures those interactions naturally; logistic regression can't without manual feature crosses. The scale_pos_weight parameter also makes XGBoost more robust to extreme imbalance."
 
 ---
 

@@ -1,32 +1,37 @@
 [
   {
     "feature_dropped": "none (baseline)",
-    "pr_auc": 0.0012842238676804589,
+    "pr_auc": 0.09043569454089104,
     "delta": 0.0
   },
   {
     "feature_dropped": "cost_per_beneficiary_zscore",
-    "pr_auc": 0.0013879392205826272,
-    "delta": 0.00010371535290216831
+    "pr_auc": 0.12693572214133997,
+    "delta": 0.03650002760044893
   },
   {
     "feature_dropped": "unique_drug_entropy",
-    "pr_auc": 0.0005975485676893736,
-    "delta": -0.0006866752999910852
+    "pr_auc": 0.07560387770432293,
+    "delta": -0.014831816836568104
   },
   {
     "feature_dropped": "high_cost_drug_ratio",
-    "pr_auc": 0.0012842238676804589,
-    "delta": 0.0
+    "pr_auc": 0.05571292678916006,
+    "delta": -0.03472276775173098
   },
   {
     "feature_dropped": "total_claim_count_log",
-    "pr_auc": 0.004979898777368388,
-    "delta": 0.0036956749096879295
+    "pr_auc": 0.08326415440749077,
+    "delta": -0.007171540133400267
   },
   {
     "feature_dropped": "brand_to_generic_ratio",
-    "pr_auc": 0.0006474224062879594,
-    "delta": -0.0006368014613924995
+    "pr_auc": 0.05087541226436718,
+    "delta": -0.039560282276523855
+  },
+  {
+    "feature_dropped": "drug_rarity_score",
+    "pr_auc": 0.054895579136375314,
+    "delta": -0.035540115404515724
   }
 ]

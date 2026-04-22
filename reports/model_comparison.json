@@ -3,14 +3,14 @@
   "models": [
     {
       "name": "XGBoost",
-      "pr_auc": 0.0012842238676804589,
-      "roc_auc": 0.6515604491760244,
-      "notes": "scale_pos_weight=3428, depth=4, lr=0.05"
+      "pr_auc": 0.09043569454089104,
+      "roc_auc": 0.9399760546654466,
+      "notes": "scale_pos_weight=1443, depth=4, lr=0.05"
     },
     {
       "name": "Logistic Regression",
-      "pr_auc": 0.01233794045546267,
-      "roc_auc": 0.8584111127315153,
+      "pr_auc": 0.0021031829618737992,
+      "roc_auc": 0.6615109570995645,
       "notes": "class_weight=balanced, C=0.1, StandardScaler"
     }
   ]
